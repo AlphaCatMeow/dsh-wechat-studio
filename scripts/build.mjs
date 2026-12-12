@@ -1,5 +1,5 @@
 // 打包客户端和本地解析工具：
-// 1. client/ → dist/client.js，DSH 的 lazy CommonJS 模块，react 由宿主提供，CSS 内联成字符串。
+// 1. client/ → dist/client.js，DSH 的 lazy CommonJS 模块，react 和 react-dom 由宿主配套提供，CSS 内联成字符串。
 // 2. unpdf → dist/unpdf.mjs，读朱雀报告 PDF 用。
 // 3. image-crop → dist/image-crop.mjs，跨平台裁切封面用；后两者打进来之后插件没有任何运行时依赖，装上就能跑。
 import { build, context } from 'esbuild'
@@ -18,7 +18,7 @@ const client = {
   jsx: 'transform',
   jsxFactory: 'React.createElement',
   jsxFragment: 'React.Fragment',
-  external: ['react'],
+  external: ['react', 'react-dom'],
   loader: { '.css': 'text', '.webp': 'dataurl', '.svg': 'dataurl' },
   minify: !watch,
   legalComments: 'none',

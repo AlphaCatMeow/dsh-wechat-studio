@@ -269,7 +269,11 @@ const PAGE = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><tit
 <script src="/react.js"></script><script src="/react-dom.js"></script>
 <script>
 window.__ModuleLoader__ = { load({ factory }) {
-  const mod = factory(() => window.React)
+  const mod = factory(name => {
+    if (name === 'react') return window.React
+    if (name === 'react-dom') return window.ReactDOM
+    throw new Error('Unknown client module: ' + name)
+  })
   const slots = { inject: (name, fn) => fn(), register: (desc, Component) => { if (desc.name === 'main') ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(Component)) } }
   mod.apply({ slots, effect: fn => fn() })
 } }

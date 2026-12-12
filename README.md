@@ -48,7 +48,7 @@
 
 ### 方式一：DeepSeek Harness 插件
 
-在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的「插件 → 添加插件」中输入 **`dsh-wechat-studio`** 一键安装；或使用命令行（需要 DSH `>=0.2.1-rc.5 <0.3.0`，纯 JS 引擎，macOS / Windows / Linux 通用）：
+在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的「插件 → 添加插件」中输入 **`dsh-wechat-studio`** 一键安装；或使用命令行（需要 DSH `>=0.2.1-rc.5 <0.4.0`，纯 JS 引擎，macOS / Windows / Linux 通用）：
 
 <table>
 <tr>
