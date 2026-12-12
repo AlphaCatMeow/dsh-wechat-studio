@@ -2,6 +2,8 @@
 // 任务在 Host 里跑，关掉页面不会中断；同一篇文章同时只跑一个任务。
 import { callModel, cleanMarkdown, extractJson, loadSkill } from './ai.js'
 import { applyOps, discardSnapshot, fixGroups, fixPlan, HOOK_IDS, numbered, setBody, snapshot, toMarkdown, touch } from './article.js'
+import { requestChat } from './chat-edit.js'
+import { loadLocalReview } from './local-review.js'
 import { BANNER_STYLES, bannerGuide, bannerRules, DEFAULT_BANNER, normalizeSpec } from './banner.js'
 import { checkBanner, detectionText } from './layout.js'
 import { removeInlineImages } from './inline-assets.js'
@@ -30,25 +32,6 @@ const TITLE_RULES = `# 本次输出要求
 - 每个标题标注它用的钩子：A 自我打脸、B 反转、C 被求助、D 技术发现；都不像就填 other。只输出 JSON：
 {"titles":[{"text":"标题一","hook":"C"},{"text":"标题二","hook":"A"},{"text":"标题三","hook":"B"},{"text":"标题四","hook":"D"},{"text":"标题五","hook":"other"}],"summary":"50字以内精简摘要","recommendationReason":"主推第一条的理由"}`
 
-const CHAT_RULES = `# 你现在的工作：按作者的一句话改稿
-作者会给你一篇分好段、带段号的文章，和一句修改意见。你只输出 JSON，不要解释：
-{"reply":"一句话说明改了什么","ops":[操作, ...]}
-
-可用的操作：
-- {"op":"rewrite","block":段号,"text":"改写后的整段 Markdown"}
-- {"op":"insert_after","block":段号,"text":"新段落"}（block 填 0 表示插在最前面）
-- {"op":"delete","block":段号}
-- {"op":"title","text":"新标题","hook":"C"}
-- {"op":"titles","list":[{"text":"候选一","hook":"C"},{"text":"候选二","hook":"A"}]}
-
-规则：
-- 只动作者点名的段落。没点名、但意见明显只针对某几段时，只改那几段。其余段落一个字都不要动。
-- 段号用文章里【】中的数字，指的是修改前的位置。
-- 改写时保留这一段原有的 Markdown 记号（加粗、引用、列表、代码块、二级标题的 \`| 英文关键词\` 副标题）。
-- 改标题时给 hook 标注钩子：A 自我打脸、B 反转、C 被求助、D 技术发现，都不像填 other。
-- 不编造作者没提供的经历、数字和原话。缺细节就写 [可补：需要什么]。
-- 作者只是提问、没让你改时，ops 留空数组，在 reply 里回答。`
-
 const FIX_RULES = `# 本次输出要求
 朱雀把下面文章里的某一段标成了 AI 味偏重。按上面两份规则只改写这一段：
 - 先做句法松绑：拆掉正文里的叙述冒号（改用「，就是」「也就是」「比如」顺接）和三连以上「、」顿号清单，把切碎的短句合并成 2–4 个逗号的口语呼吸链，删掉非必要的直角引号「」，允许自然的同词复现。
@@ -68,7 +51,8 @@ const BATCH_RULES = `# 本次输出要求
 const BATCH_CONCURRENCY = 3
 
 export class Pipeline {
-  constructor({ ctx, store, skillsDir, fetchImpl, hostLabel = 'dsh', ownerId = createJobOwner() }) {
+  constructor({ ctx, store, skillsDir, fetchImpl, hostLabel = 'dsh', ownerId = createJobOwner(), reviewLoader = loadLocalReview }) {
+    this.reviewLoader = reviewLoader
     this.ctx = ctx
     this.store = store
     this.skillsDir = skillsDir
@@ -227,23 +211,27 @@ export class Pipeline {
   chat(articleId, message) {
     return this.start(articleId, 'chat', '改稿', async () => {
       const article = await this.article(articleId)
-      const history = article.chat.slice(-6).map(turn => `${turn.role === 'user' ? '作者' : '你'}：${turn.text}`).join('\n')
-      const system = `${await loadSkill('writer', this.skillsDir)}\n\n${CHAT_RULES}`
-      const user = `# 当前标题\n${article.title || '（还没有）'}\n\n# 标题候选\n${article.titles.map(t => `- ${t.text}`).join('\n') || '（还没有）'}\n\n# 正文\n${numbered(article)}\n\n# 之前的对话\n${history || '（无）'}\n\n# 作者这次说\n${message}`
-      const raw = await callModel(this.ctx, { system, user, task: 'chat', maxTokens: 12000 })
-      const parsed = extractJson(raw)
+      // 段号依赖当前顺序。等待期间若作者另行编辑，不能把旧操作套到新段落上。
+      const revision = a => JSON.stringify([a.title, a.titles, a.blocks.map(b => [b.id, b.text])])
+      const original = revision(article)
+      const review = await this.reviewLoader({ message, markdown: toMarkdown({ ...article, front: '' }) })
+      const result = await requestChat(this.ctx, { article, message, skillsDir: this.skillsDir, review })
       await this.store.update(state => {
         const target = state.articles.find(a => a.id === articleId)
         if (!target) return
-        const reply = typeof parsed?.reply === 'string' ? parsed.reply.trim().slice(0, 600) : ''
-        if (!parsed) {
-          target.chat.push({ role: 'assistant', text: '这次没能读懂模型的回复，稿子没有改动。换个说法再试一次。', error: true })
-          return
+        const stale = original !== revision(target)
+        if (stale || result.error) {
+          const text = stale ? '等待回复期间稿件已更新，已保留最新内容。请按新稿重新发送请求。' : result.error
+          target.chat.push({ role: 'assistant', text, error: true })
+        } else if (!result.ops.length) {
+          target.chat.push({ role: 'assistant', text: result.reply, receipts: [], undoable: false })
+        } else {
+          const snapToken = snapshot(target, message.slice(0, 30))
+          const { receipts } = applyOps(target, result.ops)
+          if (!receipts.length) discardSnapshot(target, snapToken)
+          const text = receipts.length ? (result.reply || '改好了。') : '这次没有改动。'
+          target.chat.push({ role: 'assistant', text, receipts, undoable: receipts.length > 0 })
         }
-        const snapToken = snapshot(target, message.slice(0, 30))
-        const { receipts } = applyOps(target, parsed.ops)
-        if (!receipts.length) discardSnapshot(target, snapToken)
-        target.chat.push({ role: 'assistant', text: reply || (receipts.length ? '改好了。' : '这次没有改动。'), receipts, undoable: receipts.length > 0 })
         if (target.chat.length > 60) target.chat.splice(0, target.chat.length - 60)
       })
     })
