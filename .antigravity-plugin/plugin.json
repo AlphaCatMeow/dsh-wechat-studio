@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "wechat-studio",
   "displayName": "公众号成稿台",
-  "version": "0.4.14",
+  "version": "0.4.14-alphacat.1",
   "description": "公众号全流程写作与多平台分发工作台：备稿纸条与选题袋、按段改稿、朱雀质检、公众号排版预览、SVG 动画卡、封面与插图、一稿多发（小红书/即刻/X）及草稿箱推送。",
   "logo": "icon.svg",
   "suggestedPrompts": [
