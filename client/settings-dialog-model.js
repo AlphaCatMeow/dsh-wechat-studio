@@ -161,6 +161,7 @@ const COMPAT_DRAFT_FIELDS = [
   ['coverSize', 'compatCoverSize'],
   ['inlineSize', 'compatInlineSize'],
   ['edits', 'compatEdits'],
+  ['editModel', 'compatEditModel'],
   ['extraBody', 'compatExtraBody'],
 ]
 const cleanCompatValue = value => (typeof value === 'string' ? value.trim() : value)

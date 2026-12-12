@@ -2706,7 +2706,8 @@ function CoverStyleDialog({ article }) {
   const atLimit = customCount >= CUSTOM_COVER_STYLE_LIMITS.maxStyles
   const provider = settingsStatus === 'ready' ? settings?.coverProvider : null
   const formats = providerFormats(provider)
-  const [style, setStyle] = React.useState(selectedCoverStyleId ?? article.cover?.style ?? 'classic')
+  const [pickedStyle, setStyle] = React.useState(selectedCoverStyleId ?? article.cover?.style ?? null)
+  const style = pickedStyle ?? stylesList.find(item => item.isDefault)?.id ?? 'classic'
   const [styleFilter, setStyleFilter] = React.useState('all')
   const [resolution, setResolution] = React.useState(article.cover?.resolution ?? '2K')
   const [count, setCount] = React.useState(article.cover?.count ?? 1)

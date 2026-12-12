@@ -1372,6 +1372,16 @@ export function SettingsDialog({ onOpenPlugin }) {
                               </button>
                             </div>
 
+                            {compatEditsValue && (
+                              <label className="ws-st-field">
+                                <span className="ws-st-label">编辑模型（可选）</span>
+                                <input type="text" spellCheck={false} maxLength={200} disabled={busy}
+                                  value={compatDraft.editModel ?? settings.compatEditModel ?? ''}
+                                  placeholder="留空沿用生图模型"
+                                  onChange={e => setCompatDraft(prev => ({ ...prev, editModel: e.target.value }))} />
+                              </label>
+                            )}
+
                             <details
                               className="ws-st-fold"
                               open={compatAdvExpanded}

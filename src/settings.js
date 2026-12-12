@@ -35,6 +35,7 @@ const SETTING_GROUPS = [
       coverSize: 'compatCoverSize',
       inlineSize: 'compatInlineSize',
       edits: 'compatEdits',
+      editModel: 'compatEditModel',
       extraBody: 'compatExtraBody',
     },
   },
@@ -200,6 +201,7 @@ function normalizeSettings(raw) {
     compatCoverSize: cleanCompatSize(saved.compatCoverSize),
     compatInlineSize: cleanCompatSize(saved.compatInlineSize),
     compatEdits: saved.compatEdits === true,
+    compatEditModel: typeof saved.compatEditModel === 'string' ? saved.compatEditModel.trim().slice(0, COMPAT_MODEL_MAX) : '',
     compatExtraBody: (() => {
       if (typeof saved.compatExtraBody !== 'string' || !saved.compatExtraBody.trim()) return ''
       try { parseCompatExtraBody(saved.compatExtraBody); return saved.compatExtraBody.trim() } catch { return '' }
@@ -354,10 +356,11 @@ export async function updateSettings(root, body) {
     next.openaiBaseUrl = body.openaiBaseUrl.trim() ? normalizeOpenAIBaseUrl(body.openaiBaseUrl) : ''
   }
   if (typeof body.compatKey === 'string') next.compatKey = body.compatKey.trim().slice(0, 400)
-  if (typeof body.compatModel === 'string') {
-    const model = body.compatModel.trim()
+  for (const field of ['compatModel', 'compatEditModel']) {
+    if (typeof body[field] !== 'string') continue
+    const model = body[field].trim()
     if (model.length > COMPAT_MODEL_MAX) throw Object.assign(new Error('自定义生图模型名不能超过 200 个字符。'), { status: 400 })
-    next.compatModel = model
+    next[field] = model
   }
   if (typeof body.compatBaseUrl === 'string') {
     next.compatBaseUrl = body.compatBaseUrl.trim() ? normalizeCompatBaseUrl(body.compatBaseUrl) : ''
@@ -533,6 +536,7 @@ export function publicSettings(settings, chatgptSub = null) {
     compatCoverSize: settings.compatCoverSize ?? COMPAT_DEFAULT_SIZE,
     compatInlineSize: settings.compatInlineSize ?? COMPAT_DEFAULT_SIZE,
     compatEdits: settings.compatEdits === true,
+    compatEditModel: settings.compatEditModel ?? '',
     compatExtraBody: settings.compatExtraBody ?? '',
     compatKeySet: Boolean(settings.compatKey),
     compatReady: Boolean(settings.compatKey && settings.compatModel && settings.compatBaseUrl),
@@ -612,6 +616,7 @@ export function imageProviderConfig(settings, provider = settings?.coverProvider
       inlineSize: cleanCompatSize(settings?.compatInlineSize),
       extraBody,
       edits: settings?.compatEdits === true,
+      ...(settings?.compatEditModel ? { editModel: settings.compatEditModel } : {}),
     },
   }
 }

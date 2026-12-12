@@ -69,10 +69,10 @@ const LLM_OPTIONS = {
 const VALUE_FLAGS = new Set([
   '--data-dir', '--style', '--theme', '--banner', '--out', '--title', '--line', '--lines-file',
   '--range', '--key', '--endpoint', '--resolution', '--format', '--provider',
-  '--prompt-file', '--note', '--topic', '--model', '--base-url',
+  '--prompt-file', '--reference-image', '--note', '--topic', '--model', '--base-url',
   '--author', '--slogan', '--cover-provider', '--ark-model', '--bailian-model', '--minimax-model', '--gemini-model', '--openai-model', '--portrait-url',
   '--zhuque-key', '--zhuque-endpoint', '--ark-key', '--bailian-key', '--minimax-key', '--gemini-key', '--gemini-base-url', '--openai-key', '--openai-base-url',
-  '--compat-base-url', '--compat-key', '--compat-model', '--compat-cover-size', '--compat-inline-size', '--compat-edits', '--compat-extra-body',
+  '--compat-base-url', '--compat-key', '--compat-model', '--compat-edit-model', '--compat-cover-size', '--compat-inline-size', '--compat-edits', '--compat-extra-body',
   '--mp-name', '--mp-app-id', '--mp-app-secret', '--from-json', '--preflight-words',
   '--app-id', '--app-secret', '--cover', '--avatar', '--target', '--variant',
   '--bag', '--article', '--image', '--partner', '--date', '--selling-points', '--must-include', '--taboo', '--markdown',
@@ -141,11 +141,12 @@ const SUB_HELP = {
   cover: `用法: wechat-studio cover <file.md|-> [options]
       wechat-studio cover --prompt-file <file|-> [options]
 选项:
-  --style <id>       封面风格（内置：${COVER_STYLES.map(s => s.id).join(', ')}，以及工作区本地自定义风格 ID，默认 classic）
+  --style <id>       封面风格（内置：${COVER_STYLES.map(s => s.id).join(', ')}，以及工作区本地自定义风格 ID，默认使用工作区首选风格或 classic）
   --resolution <r>   分辨率（${COVER_RESOLUTIONS.join(', ')}，默认 2K）
   --format <fmt>     输出格式（${COVER_FORMATS.join(', ')}，默认 png）
   --provider <p>     生图提供方（${COVER_PROVIDERS.map(p => p.id).join(', ')}）
   --prompt-only      零密钥模式：仅输出封面模板、slots、fragments、personSegments 及 system/user
+  --reference-image <file>   用本地 PNG/JPEG/WebP 作为参考图（自定义兼容接口）
   --prompt-file <f>  直接读取最终生图提示词文件（或 - 读 stdin），跳过模型填槽直接生图并裁切
   --out <file>       将裁切后的 2.35:1 封面另存到指定路径
   --model <id>       覆盖独立模型名称
@@ -199,6 +200,7 @@ const SUB_HELP = {
   --openai-base-url <https://...|"">   OpenAI 自定义 API 地址（选填，传空字符串恢复官方地址）
   --compat-base-url <https://...>      自定义（OpenAI 兼容）生图接口地址，通常以 /v1 结尾；本机服务可用 http://127.0.0.1
   --compat-key <key>                   自定义生图接口 API Key（传空字符串清除）
+  --compat-edit-model <id>             参考图编辑模型，留空沿用生图模型
   --compat-model <id>                  自定义生图接口的模型名，原样发给接口
   --compat-cover-size / --compat-inline-size <宽x高|"">
                                        封面 / 插图请求尺寸（默认 1536x1024，传空字符串表示不发 size）
@@ -709,13 +711,14 @@ async function handleDetect(argv, io, secrets) {
 async function handleCover(argv, io, secrets) {
   const { values, positionals } = parseSubcommandArgs(argv, {
     ...LLM_OPTIONS,
-    style: { type: 'string', default: 'classic' },
+    style: { type: 'string' },
     resolution: { type: 'string', default: '2K' },
     format: { type: 'string', default: 'png' },
     provider: { type: 'string' },
     out: { type: 'string' },
     'prompt-only': { type: 'boolean', default: false },
     'prompt-file': { type: 'string' },
+    'reference-image': { type: 'string' },
   })
   if (values.help) return emitSuccess(io, values.json, { help: SUB_HELP.cover }, SUB_HELP.cover)
   const usage = '用法：wechat-studio cover <file.md|-> [--style <id>] [--prompt-only] | wechat-studio cover --prompt-file <file|-> [--out <file>]'
@@ -726,6 +729,10 @@ async function handleCover(argv, io, secrets) {
   const file = positionals[0]
   if (!values['prompt-file'] && !file) throw new UsageError(usage)
   const dataDir = resolveDataDir(values, io.env)
+  if (values.style === undefined) {
+    const { styles } = await listCoverStyles(dataDir)
+    values.style = styles.find(item => item.isDefault)?.id ?? 'classic'
+  }
   const resolvedStyle = await resolveCoverStyle(dataDir, values.style)
   if (!resolvedStyle) {
     const { styles } = await listCoverStyles(dataDir)
@@ -745,7 +752,16 @@ async function handleCover(argv, io, secrets) {
   if (!values['prompt-only'] && !providerFormats(provider).includes(values.format)) {
     throw new UsageError(`提供方 ${provider} 仅支持格式：${providerFormats(provider).join(', ')}`)
   }
-  const { referenceImage, referenceKind } = await resolveCoverReferenceImage(dataDir, resolvedStyle, settings, provider)
+  const referencePath = values['reference-image']
+  if (referencePath && (provider !== 'openai-compat' || !settings.compatEdits)) {
+    throw new UsageError('--reference-image 需要选择自定义兼容接口并开启图生图。')
+  }
+  if (referencePath && !/\.(png|jpe?g|webp)$/i.test(referencePath)) {
+    throw new UsageError('封面参考图支持 PNG、JPEG 或 WebP 格式。')
+  }
+  const { referenceImage, referenceKind } = referencePath
+    ? { referenceImage: await readReferenceImageDataUrl(referencePath), referenceKind: 'style' }
+    : await resolveCoverReferenceImage(dataDir, resolvedStyle, settings, provider)
   const customStyle = resolvedStyle.source === 'custom' ? resolvedStyle : null
 
   let prompt
@@ -966,6 +982,7 @@ async function handleSettings(argv, io, secrets) {
       'compat-base-url': { type: 'string' },
       'compat-key': { type: 'string' },
       'compat-model': { type: 'string' },
+      'compat-edit-model': { type: 'string' },
       'compat-cover-size': { type: 'string' },
       'compat-inline-size': { type: 'string' },
       'compat-edits': { type: 'string' },
@@ -1022,6 +1039,7 @@ async function handleSettings(argv, io, secrets) {
     if (values['compat-cover-size'] !== undefined) patch.compatCoverSize = values['compat-cover-size']
     if (values['compat-inline-size'] !== undefined) patch.compatInlineSize = values['compat-inline-size']
     if (values['compat-extra-body'] !== undefined) patch.compatExtraBody = values['compat-extra-body']
+    if (values['compat-edit-model'] !== undefined) patch.compatEditModel = values['compat-edit-model']
     if (values['compat-edits'] !== undefined) {
       const flag = values['compat-edits'].trim().toLowerCase()
       if (!['on', 'off'].includes(flag)) throw new UsageError('--compat-edits 只能是 on 或 off。')

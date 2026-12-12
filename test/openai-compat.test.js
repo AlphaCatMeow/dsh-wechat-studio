@@ -100,6 +100,7 @@ test('openai-compat：设置读写、校验、就绪与公开字段', async () =
     ...COMPAT,
     compatBaseUrl: 'https://relay.example.com/v1/images/generations',
     compatModel: '  Qwen/Qwen-Image  ',
+    compatEditModel: '  local-editor  ',
     compatCoverSize: '',
     compatInlineSize: '1024x576',
     compatEdits: true,
@@ -120,6 +121,7 @@ test('openai-compat：设置读写、校验、就绪与公开字段', async () =
     baseUrl: 'https://relay.example.com/v1',
     coverSize: '',
     inlineSize: '1024x576',
+    editModel: 'local-editor',
     edits: true,
     extraBody: '{"watermark":false,"extra":{"a":1}}',
   })
@@ -132,6 +134,7 @@ test('openai-compat：设置读写、校验、就绪与公开字段', async () =
   assert.equal(pub.compatReady, true)
   assert.equal(pub.compatModel, 'Qwen/Qwen-Image')
   assert.equal(pub.compatEdits, true)
+  assert.equal(pub.compatEditModel, 'local-editor')
   assert.ok(!JSON.stringify(pub).includes(COMPAT.compatKey))
 
   for (const bad of [
@@ -253,6 +256,15 @@ test('generateCompatCover：开启图生图走 /images/edits multipart，未开�
     err => err.nonRetryable === true && /图生图/.test(err.message),
   )
   assert.equal(denied.calls.length, 0)
+})
+
+test('自定义接口根据参考图选择已配置的编辑模型', async () => {
+  const { calls, fetchImpl } = recorder(() => jsonRes({ data: [{ b64_json: pngB64 }] }))
+  const options = compatOptions({ model: 'z-image-t2i', compat: { edits: true, editModel: 'z-image-edit' } })
+  await generateCompatCover('生成封面', options, fetchImpl)
+  await generateCompatCover('修改封面', { ...options, referenceImage: `data:image/png;base64,${pngB64}` }, fetchImpl)
+  assert.equal(JSON.parse(calls[0].init.body).model, 'z-image-t2i')
+  assert.equal(calls[1].init.body.get('model'), 'z-image-edit')
 })
 
 test('generateCompatCover：解析 b64 前缀、绝对与相对图片地址', async () => {

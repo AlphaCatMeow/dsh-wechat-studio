@@ -226,7 +226,14 @@ export async function listCoverStyles(root) {
     }
   }
   custom.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
-  return { styles: [...builtins, ...custom], warnings }
+  const styles = [...builtins, ...custom]
+  const preferred = await readFile(join(dirReal, 'default-style.txt'), 'utf8').catch(err => {
+    if (err.code !== 'ENOENT') warnings.push('封面默认风格读取失败。')
+    return ''
+  })
+  const match = styles.find(item => item.id === preferred.trim())
+  if (match) match.isDefault = true
+  return { styles, warnings }
 }
 
 export async function readCustomCoverStyle(root, id) {

@@ -834,6 +834,7 @@ export async function generateCompatCover(
   const fullPrompt = promptWithAspect(prompt, { aspectRatio: aspectRatio ?? '47:20' })
   const extraBody = options.extraBody && typeof options.extraBody === 'object' ? options.extraBody : {}
   const fields = { model, n: 1, ...(size ? { size } : {}), ...extraBody, prompt: fullPrompt }
+  if (referenceImage && options.editModel) fields.model = options.editModel
 
   let init
   if (referenceImage) {
