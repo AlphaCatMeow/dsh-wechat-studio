@@ -4,6 +4,18 @@ export const MAX_LOCAL_IMAGE = 10 * 1024 * 1024
 
 const fail = (message, status = 502) => Object.assign(new Error(message), { status })
 
+async function authenticationError(res) {
+  const data = await res.json().catch(() => null)
+  const reason = data?.error?.message ?? ''
+  if (/invalid cloud[ _-]?name|unknown cloud[ _-]?name/i.test(reason)) {
+    return fail('Cloudinary 未识别当前 Cloud Name。请在对应 Product Environment 的控制台复制 Cloud Name 并保存。')
+  }
+  if (/cloud[ _-]?name mismatch/i.test(reason)) {
+    return fail('Cloudinary 鉴权失败：Cloud Name 与 API Key 所属的产品环境不匹配。请从同一 Product Environment 复制 Cloud Name 和对应凭据。')
+  }
+  return fail('Cloudinary 鉴权失败，请核对 Cloud Name、API Key 和 API Secret。')
+}
+
 async function upload(url, { cloudName, apiKey, apiSecret }, fetchImpl) {
   const timestamp = String(Math.floor(Date.now() / 1000))
   const publicId = 'dsh-wechat-studio/feishu-' + createHash('sha256').update(url).digest('hex')
@@ -16,8 +28,8 @@ async function upload(url, { cloudName, apiKey, apiSecret }, fetchImpl) {
     method: 'POST', body: form, signal: AbortSignal.timeout(20_000), redirect: 'error',
   })
   if (!res.ok) {
+    if (res.status === 401 || res.status === 403) throw await authenticationError(res)
     await res.body?.cancel()
-    if (res.status === 401 || res.status === 403) throw fail('Cloudinary 拒绝了上传，请检查设置中的 API Key 和 API Secret。')
     throw fail(`Cloudinary 未能转存图片（HTTP ${res.status}）。请从飞书重新复制 Markdown 后再试。`)
   }
   const { secure_url: result } = await res.json()
@@ -48,8 +60,8 @@ export async function uploadInlineImage(image, config, { articleId, assetId }, f
     method: 'POST', body: form, signal: AbortSignal.timeout(30_000), redirect: 'error',
   })
   if (!res.ok) {
+    if (res.status === 401 || res.status === 403) throw await authenticationError(res)
     await res.body?.cancel().catch(() => {})
-    if (res.status === 401 || res.status === 403) throw fail('Cloudinary 鉴权失败，请检查 API Key 和 API Secret。')
     throw fail(`Cloudinary 上传插图失败（HTTP ${res.status}），请重试；同一插图重传会覆盖同一图床资源。`)
   }
   const { secure_url: result } = await res.json()
@@ -104,8 +116,8 @@ export async function uploadLocalImage(image, config, fetchImpl = fetch) {
     method: 'POST', body: form, signal: AbortSignal.timeout(30_000), redirect: 'error',
   })
   if (!res.ok) {
+    if (res.status === 401 || res.status === 403) throw await authenticationError(res)
     await res.body?.cancel().catch(() => {})
-    if (res.status === 401 || res.status === 403) throw fail('Cloudinary 鉴权失败，请检查 API Key 和 API Secret。')
     throw fail(`Cloudinary 上传本地图片失败（HTTP ${res.status}），请重试。`)
   }
   const { secure_url: result } = await res.json()
